@@ -18,6 +18,7 @@ export const STYLESHEET: string = `
 .r41rp-stage--camera .r41rp-pane--camera{width:100%}
 .r41rp-stage--screen .r41rp-pane--camera{display:none}
 .r41rp-stage--screen .r41rp-pane--screen{width:100%}
+.r41rp-note{position:absolute;top:12px;left:12px;padding:4px 10px;border-radius:9999px;background:rgba(0,0,0,.6);font-size:13px;line-height:1.4;pointer-events:none}
 .r41rp-spinner{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
 .r41rp-spinner svg{width:48px;height:48px;color:rgba(255,255,255,.9);animation:r41rp-spin 1s linear infinite;filter:drop-shadow(0 2px 4px rgba(0,0,0,.5))}
 @keyframes r41rp-spin{to{transform:rotate(360deg)}}

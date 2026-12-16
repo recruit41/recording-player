@@ -4,6 +4,7 @@ import {
   buildTimeline,
   segmentAt,
   nextSegment,
+  nextStartAfter,
   wallNsToTimeline,
   timelineToWallNs,
   audioCorrection,
@@ -378,5 +379,45 @@ describe('needsVideoSeek', () => {
   it('seeks video past the threshold, in either direction', () => {
     expect(needsVideoSeek(10, 10.4)).toBe(true);
     expect(needsVideoSeek(10, 9.6)).toBe(true);
+  });
+});
+
+describe('a session that opens before the previous one ends', () => {
+  const media = sources({
+    camera: [seg(0, 100, 'cam1'), seg(92.4, 200, 'cam2')],
+  });
+  const tl = ruler(media);
+  const current = segmentAt(media.camera, 0, tl)!;
+
+  it('is entered where the current one ends, so the overlap plays once', () => {
+    const next = nextSegment(media.camera, current, tl)!;
+    expect(next.seg.url).toBe('cam2');
+    expect(next.fileTime).toBeCloseTo(7.6, 6);
+    expect(next.startS + next.fileTime).toBeCloseTo(100, 6);
+    expect(next.endS).toBeCloseTo(tl.totalS, 6);
+  });
+
+  it('is skipped when it lies wholly inside the current one', () => {
+    const segs = [seg(0, 100, 'a'), seg(40, 60, 'inner'), seg(150, 200, 'c')];
+    const t = buildTimeline(segs);
+    const next = nextSegment(segs, segmentAt(segs, 0, t)!, t)!;
+    expect(next.seg.url).toBe('c');
+  });
+});
+
+describe('nextStartAfter', () => {
+  const tl = buildTimeline([seg(0, 100), seg(1000, 1100)]);
+
+  it('gives the ruler position of the next segment still to come', () => {
+    expect(nextStartAfter([seg(20, 90), seg(1030, 1100)], 5, tl)).toBe(20);
+    expect(nextStartAfter([seg(20, 90), seg(1030, 1100)], 95, tl)).toBe(130);
+  });
+
+  it('places a segment that opens inside a gap where the ruler resumes', () => {
+    expect(nextStartAfter([seg(990, 1100)], 5, tl)).toBe(100);
+  });
+
+  it('is null once nothing is left to start', () => {
+    expect(nextStartAfter([seg(20, 90)], 50, tl)).toBeNull();
   });
 });
