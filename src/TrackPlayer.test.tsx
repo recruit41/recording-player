@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import type { ComponentProps } from 'react';
+import { type ComponentProps, createRef } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { installMediaShim, type MediaShim } from './test/mediaShim';
@@ -355,6 +355,27 @@ describe('a session that opens before the previous one ends', () => {
     expect(camera.paused).toBe(false);
     expect(onTimeUpdate).toHaveBeenCalledTimes(1);
     expect(onTimeUpdate).toHaveBeenLastCalledWith(100);
+  });
+
+  it('keeps a seek made while the next session is still loading', async () => {
+    const seekRef = createRef<(t: number) => void>();
+    shim.setDuration(200);
+    await mount(
+      sources({
+        camera: [seg('cam1.webm', 0, 100), seg('cam2.webm', 92, 200)],
+      }),
+      { seekRef },
+    );
+    const { camera } = els();
+
+    await act(async () => {
+      shim.fire(camera, 'ended');
+      seekRef.current?.(150);
+    });
+
+    expect(camera.src).toBe('http://media.test/cam2.webm');
+    expect(camera.currentTime).toBe(58);
+    expect(camera.paused).toBe(false);
   });
 });
 

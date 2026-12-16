@@ -86,10 +86,13 @@ function seekWithin(el: HTMLMediaElement, fileTime: number): void {
       : fileTime;
 }
 
+const latestWindow = new WeakMap<HTMLMediaElement, SegmentWindow | null>();
+
 async function prepareEl(
   el: HTMLMediaElement,
   win: SegmentWindow | null,
 ): Promise<void> {
+  latestWindow.set(el, win);
   if (!win) {
     el.pause();
     return;
@@ -97,6 +100,8 @@ async function prepareEl(
   if (el.src !== win.seg.url) {
     el.src = win.seg.url;
     await waitMeta(el);
+    // The viewer can seek while the file loads; the newer position wins.
+    if (latestWindow.get(el) !== win) return;
   }
   seekWithin(el, win.fileTime);
   await waitSeeked(el);
