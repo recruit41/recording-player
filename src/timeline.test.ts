@@ -398,7 +398,7 @@ describe('a session that opens before the previous one ends', () => {
   });
 
   it('is skipped when it lies wholly inside the current one', () => {
-    const segs = [seg(0, 100, 'a'), seg(40, 60, 'inner'), seg(150, 200, 'c')];
+    const segs = [seg(0, 100, 'a'), seg(40, 60, 'inner'), seg(92, 200, 'c')];
     const t = buildTimeline(segs);
     const next = nextSegment(segs, segmentAt(segs, 0, t)!, t)!;
     expect(next.seg.url).toBe('c');
