@@ -28,6 +28,7 @@ import {
   clockTrack,
   needsVideoSeek,
   nextSegment,
+  nextStartAfter,
   rulerTrack,
   segmentAt,
   TRACK_NAMES,
@@ -49,6 +50,7 @@ const SKIP_S = 10;
 // An in-buffer seek lands in tens of milliseconds; a spinner shown for those
 // reads as "it reloaded again", so it only appears once a seek is actually slow.
 const SPINNER_DELAY_MS = 200;
+const SCREEN_NOTE_MIN_LEAD_S = 1;
 
 type Elements = Record<TrackName, HTMLMediaElement | null>;
 
@@ -84,10 +86,13 @@ function seekWithin(el: HTMLMediaElement, fileTime: number): void {
       : fileTime;
 }
 
+const latestWindow = new WeakMap<HTMLMediaElement, SegmentWindow | null>();
+
 async function prepareEl(
   el: HTMLMediaElement,
   win: SegmentWindow | null,
 ): Promise<void> {
+  latestWindow.set(el, win);
   if (!win) {
     el.pause();
     return;
@@ -95,6 +100,8 @@ async function prepareEl(
   if (el.src !== win.seg.url) {
     el.src = win.seg.url;
     await waitMeta(el);
+    // The viewer can seek while the file loads; the newer position wins.
+    if (latestWindow.get(el) !== win) return;
   }
   seekWithin(el, win.fileTime);
   await waitSeeked(el);
@@ -154,6 +161,9 @@ export function TrackPlayer({
   const timeline = useMemo(() => buildTimeline(media[ruler]), [media, ruler]);
   const clock = useMemo(() => clockTrack(media, timeline), [media, timeline]);
   const totalS = timeline.totalS;
+  // A stitched recording has no audio files: its sound is inside the video.
+  const videoCarriesAudio =
+    media.mic.length === 0 && media.bot_mic.length === 0;
 
   const elements = useCallback(
     (): Elements => ({
@@ -171,6 +181,14 @@ export function TrackPlayer({
       : segmentAt(media.screen, currentTime, timeline)
         ? 'split'
         : 'camera';
+
+  const screenStartS =
+    layout === 'camera'
+      ? nextStartAfter(media.screen, currentTime, timeline)
+      : null;
+  const showScreenNote =
+    screenStartS !== null &&
+    screenStartS - currentTime >= SCREEN_NOTE_MIN_LEAD_S;
 
   const settleSpinner = useCallback(() => {
     if (spinnerTimer.current) window.clearTimeout(spinnerTimer.current);
@@ -270,8 +288,6 @@ export function TrackPlayer({
   // the viewer was watching.
   useEffect(() => {
     const els = elements();
-    if (els.camera) els.camera.muted = true;
-    if (els.screen) els.screen.muted = true;
     // The sync loop trims audio rate by a few percent; without this the
     // correction is audible as a pitch bend rather than nothing at all.
     if (els.mic) els.mic.preservesPitch = true;
@@ -337,6 +353,9 @@ export function TrackPlayer({
       // Mid-drag the scrubber owns the position; playback must not fight the
       // viewer's thumb.
       if (scrubbing.current) return;
+      // Until the next session's opening seek lands, its clock reads from the
+      // start of the file, which would throw the position backwards.
+      if (resourcing.current.has(clockEl)) return;
       if (!clockWin.current) return;
       const t = rulerTime(clockEl);
       currentTimeRef.current = t;
@@ -371,7 +390,10 @@ export function TrackPlayer({
       const next = nextSegment(clockSegs, clockWin.current, timeline);
       if (!next) return;
       clockWin.current = next;
-      prepareEl(clockEl, next).then(() => clockEl.play().catch(() => {}));
+      resourcing.current.add(clockEl);
+      prepareEl(clockEl, next)
+        .finally(() => resourcing.current.delete(clockEl))
+        .then(() => clockEl.play().catch(() => {}));
     };
 
     clockEl.addEventListener('timeupdate', onTime);
@@ -446,14 +468,22 @@ export function TrackPlayer({
     const els = elements();
     for (const name of TRACK_NAMES) {
       const el = els[name];
-      if (el) el.playbackRate = playbackSpeed;
+      if (!el) continue;
+      el.playbackRate = playbackSpeed;
+      // Loading the next session's file resets playbackRate to this default.
+      el.defaultPlaybackRate = playbackSpeed;
     }
   }, [playbackSpeed, elements]);
 
   useEffect(() => {
-    if (micRef.current) micRef.current.muted = isMuted;
-    if (botRef.current) botRef.current.muted = isMuted;
-  }, [isMuted]);
+    const els = elements();
+    for (const name of TRACK_NAMES) {
+      const el = els[name];
+      if (!el) continue;
+      const isAudible = isAudio(name) || (videoCarriesAudio && name === ruler);
+      el.muted = isMuted || !isAudible;
+    }
+  }, [isMuted, videoCarriesAudio, ruler, elements]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -504,6 +534,11 @@ export function TrackPlayer({
         <div className="r41rp-pane r41rp-pane--camera">
           <video ref={cameraRef} playsInline />
         </div>
+        {showScreenNote && (
+          <div className="r41rp-note">
+            Screen share starts at {formatTime(screenStartS)}
+          </div>
+        )}
         {isBuffering && (
           <div className="r41rp-spinner" role="status" aria-label="Buffering">
             <LoaderIcon />

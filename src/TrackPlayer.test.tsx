@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import type { ComponentProps } from 'react';
+import { type ComponentProps, createRef } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { installMediaShim, type MediaShim } from './test/mediaShim';
@@ -310,5 +310,105 @@ describe('refresh and layout', () => {
     await mount(media);
 
     expect(document.querySelector('.r41rp-stage--split')).not.toBeNull();
+  });
+});
+
+describe('sound', () => {
+  it('plays the sound inside the video when there are no audio files', async () => {
+    await mount(sources({ camera: [seg('camera.mp4', 0, 60)] }));
+    expect(els().camera.muted).toBe(false);
+
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText('Mute'));
+    });
+    expect(els().camera.muted).toBe(true);
+  });
+
+  it('keeps the video muted when the sound has its own files', async () => {
+    await mount();
+    expect(els().camera.muted).toBe(true);
+    expect(els().mic.muted).toBe(false);
+    expect(els().bot.muted).toBe(false);
+  });
+});
+
+describe('a session that opens before the previous one ends', () => {
+  it('carries on at the handoff without the position jumping back', async () => {
+    const onTimeUpdate = vi.fn();
+    shim.setDuration(200);
+    await mount(
+      sources({
+        camera: [seg('cam1.webm', 0, 100), seg('cam2.webm', 92, 200)],
+      }),
+      { onTimeUpdate },
+    );
+    const { camera } = els();
+
+    await act(async () => {
+      shim.advance(camera, 100);
+      shim.fire(camera, 'ended');
+      shim.advance(camera, 0);
+    });
+
+    expect(camera.src).toBe('http://media.test/cam2.webm');
+    expect(camera.currentTime).toBe(8);
+    expect(camera.paused).toBe(false);
+    expect(onTimeUpdate).toHaveBeenCalledTimes(1);
+    expect(onTimeUpdate).toHaveBeenLastCalledWith(100);
+  });
+
+  it('keeps a seek made while the next session is still loading', async () => {
+    const seekRef = createRef<(t: number) => void>();
+    shim.setDuration(200);
+    await mount(
+      sources({
+        camera: [seg('cam1.webm', 0, 100), seg('cam2.webm', 92, 200)],
+      }),
+      { seekRef },
+    );
+    const { camera } = els();
+
+    await act(async () => {
+      shim.fire(camera, 'ended');
+      seekRef.current?.(150);
+    });
+
+    expect(camera.src).toBe('http://media.test/cam2.webm');
+    expect(camera.currentTime).toBe(58);
+    expect(camera.paused).toBe(false);
+  });
+});
+
+describe('playback speed', () => {
+  it('is the default too, so the next session file does not load at 1x', async () => {
+    await mount();
+
+    fireEvent.click(screen.getByLabelText('Change playback speed'));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: '2x' }));
+
+    for (const el of Object.values(els())) {
+      expect(el.defaultPlaybackRate).toBe(2);
+    }
+  });
+});
+
+describe('a screen share that starts late', () => {
+  const media = sources({
+    camera: [seg('cam.webm', 0, 200)],
+    screen: [seg('screen.webm', 111, 200)],
+  });
+
+  it('says when the screen appears, until it does', async () => {
+    shim.setDuration(200);
+    await mount(media);
+    expect(screen.getByText('Screen share starts at 01:51')).toBeTruthy();
+
+    await scrubTo('120');
+    expect(screen.queryByText(/Screen share starts/)).toBeNull();
+  });
+
+  it('says nothing when no screen share is coming', async () => {
+    await mount();
+    expect(screen.queryByText(/Screen share starts/)).toBeNull();
   });
 });

@@ -128,32 +128,59 @@ export function segmentAt(
 }
 
 // A track that does not define the ruler can open inside a collapsed gap (the
-// mic starts a couple of seconds before the camera in every session), so the
-// next segment is entered where the ruler resumes, part-way into the file,
-// rather than skipped because its first sample has no ruler position.
+// mic starts a couple of seconds before the camera in every session), so a
+// segment is entered where the ruler resumes, part-way into the file, rather
+// than skipped because its first sample has no ruler position.
+function enterSegment(
+  seg: TrackSegment,
+  fromNs: number,
+  timeline: Timeline,
+): SegmentWindow | null {
+  const span = timeline.spans.find(
+    (s) => s.endNs > fromNs && s.startNs < seg.ended_at,
+  );
+  if (!span) return null;
+  const enterNs = Math.max(fromNs, span.startNs);
+  const fileTime = (enterNs - seg.started_at) / NS_PER_S;
+  const enterS = span.offsetS + (enterNs - span.startNs) / NS_PER_S;
+  const startS = enterS - fileTime;
+  return {
+    seg,
+    startS,
+    endS: startS + (seg.ended_at - seg.started_at) / NS_PER_S,
+    fileTime,
+  };
+}
+
+// A reconnect can start the new session before the old one hangs up, so the
+// next segment may open before the current one ends. It is entered where the
+// current one ends, so the overlap plays once.
 export function nextSegment(
   segs: TrackSegment[],
   current: SegmentWindow,
   timeline: Timeline,
 ): SegmentWindow | null {
   for (const seg of segs) {
-    if (seg.started_at < current.seg.ended_at) continue;
-    const span = timeline.spans.find(
-      (s) => s.endNs > seg.started_at && s.startNs < seg.ended_at,
-    );
-    if (!span) continue;
-    const enterNs = Math.max(seg.started_at, span.startNs);
-    const fileTime = (enterNs - seg.started_at) / NS_PER_S;
-    const enterS = span.offsetS + (enterNs - span.startNs) / NS_PER_S;
-    const startS = enterS - fileTime;
-    return {
-      seg,
-      startS,
-      endS: startS + (seg.ended_at - seg.started_at) / NS_PER_S,
-      fileTime,
-    };
+    if (seg.started_at <= current.seg.started_at) continue;
+    if (seg.ended_at <= current.seg.ended_at) continue;
+    const fromNs = Math.max(seg.started_at, current.seg.ended_at);
+    const next = enterSegment(seg, fromNs, timeline);
+    if (next) return next;
   }
   return null;
+}
+
+export function nextStartAfter(
+  segs: TrackSegment[],
+  t: number,
+  timeline: Timeline,
+): number | null {
+  const starts = segs
+    .map((seg) => enterSegment(seg, seg.started_at, timeline))
+    .filter((win) => win !== null)
+    .map((win) => win.startS + win.fileTime)
+    .filter((start) => start > t);
+  return starts.length > 0 ? Math.min(...starts) : null;
 }
 
 // Video is the lossy track: per-track egress writes only the frames it

@@ -132,11 +132,16 @@ interface RecordingSegment {
   strip appears and each stage keeps its own playback position. With one stage
   the player renders it directly. With none it shows a "No recording available"
   empty state. A stage whose `recording_available` is `false` is skipped.
-- **Multi-track sync.** LiveKit recordings arrive as per-track segments (camera,
+- **Multi-track sync.** Most recordings arrive as per-track segments (camera,
   screen, mic, bot_mic) carrying wall-clock bounds; the player collapses them
   onto a shared ruler and keeps the tracks in sync. Daily recordings, and merged
   LiveKit sessions, arrive as one stitched file per track with no bounds; the
-  player measures its duration and places it from the start.
+  player measures its duration and places it from the start. When a stage has no
+  `mic` or `bot_mic` files, the player plays the sound inside the video.
+- **Reconnects.** When a candidate reconnects, the new session can open before
+  the old one closes. The player carries on into it and plays the overlap once.
+- **Late screen share.** Until the screen share starts, the camera fills the
+  stage with a note saying when the screen appears.
 - **Seeking.** The scrubber, the skip buttons, the arrow keys, and
   `seekRef.current(seconds)` all seek and then resume playback.
 - **Expiring URLs.** The signed media URLs expire; each stage response carries an
